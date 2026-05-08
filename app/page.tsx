@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useCallback } from 'react'
+import { supabase } from '@/lib/supabase'
 
 export default function UploadPage() {
   const [file, setFile] = useState<File | null>(null)
@@ -19,8 +20,8 @@ export default function UploadPage() {
       setError('Only PDF files are supported')
       return
     }
-    if (f.size > 20 * 1024 * 1024) {
-      setError('File too large — maximum 20 MB')
+    if (f.size > 50 * 1024 * 1024) {
+      setError('File too large — maximum 50 MB')
       return
     }
     setError('')
@@ -39,25 +40,39 @@ export default function UploadPage() {
     if (!file) return
     setError('')
     setUploading(true)
-    setProgress(10)
+    setProgress(5)
 
     try {
-      const form = new FormData()
-      form.append('file', file)
-      form.append('title', title || file.name.replace(/\.pdf$/i, ''))
+      // 1. Upload directly to Supabase Storage from the browser (no serverless body limit)
+      const fileId = crypto.randomUUID()
+      const storagePath = `uploads/${fileId}.pdf`
 
-      // Fake progress while waiting
-      const interval = setInterval(() => {
-        setProgress(p => Math.min(p + 8, 85))
-      }, 400)
+      setProgress(15)
 
-      const res = await fetch('/api/upload', { method: 'POST', body: form })
-      clearInterval(interval)
-      setProgress(100)
+      const { error: storageError } = await supabase.storage
+        .from('sign-docs')
+        .upload(storagePath, file, { contentType: 'application/pdf', upsert: false })
+
+      if (storageError) throw new Error(`Storage upload failed: ${storageError.message}`)
+
+      setProgress(70)
+
+      const { data: urlData } = supabase.storage.from('sign-docs').getPublicUrl(storagePath)
+      const fileUrl = urlData.publicUrl
+
+      // 2. POST metadata only to the API route (tiny JSON payload, no body limit issue)
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: title || file.name.replace(/\.pdf$/i, ''), file_url: fileUrl }),
+      })
+
+      setProgress(90)
 
       const json = await res.json()
       if (!json.success) throw new Error(json.error || 'Upload failed')
 
+      setProgress(100)
       setSigningUrl(json.signing_url)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Upload failed')
@@ -193,7 +208,7 @@ export default function UploadPage() {
                 <p className="text-sm font-medium text-[#f1f5f9]">
                   {dragging ? 'Drop it here' : 'Click or drag PDF here'}
                 </p>
-                <p className="text-xs text-[#64748b] mt-0.5">PDF only · max 20 MB</p>
+                <p className="text-xs text-[#64748b] mt-0.5">PDF only · max 50 MB</p>
               </>
             )}
           </div>
@@ -219,7 +234,7 @@ export default function UploadPage() {
           {uploading && (
             <div className="h-1.5 bg-[#0f1117] rounded-full overflow-hidden mb-4">
               <div
-                className="h-full bg-[#f97316] rounded-full transition-all duration-300"
+                className="h-full bg-[#f97316] rounded-full transition-all duration-500"
                 style={{ width: `${progress}%` }}
               />
             </div>
