@@ -17,6 +17,9 @@ interface Session {
   initials_data: InitialEntry[]
   signature_data: string
   page_count: number
+  signed_pdf_url?: string
+  sign_fields?: unknown[]
+  field_values?: Record<string, string>
 }
 
 function fmtDateTime(iso: string) {
@@ -90,29 +93,46 @@ export default function CertificatePage({ params }: { params: Promise<{ token: s
     <main className="min-h-screen px-4 py-10">
       <div className="max-w-2xl mx-auto">
         {/* Action bar */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between mb-6 gap-3 flex-wrap">
           <h1 className="text-lg font-bold text-[#f1f5f9]">Signing Certificate</h1>
-          <button
-            onClick={downloadPdf}
-            disabled={downloading}
-            className="h-11 px-5 bg-[#f97316] hover:bg-[#ea6a0a] disabled:opacity-50 rounded-xl font-semibold text-white text-sm transition-colors flex items-center gap-2"
-          >
-            {downloading ? (
-              <>
-                <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Generating…
-              </>
-            ) : (
-              <>
+          <div className="flex gap-2">
+            {session.signed_pdf_url && (
+              <a
+                href={session.signed_pdf_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-11 px-4 bg-[#22c55e] hover:bg-[#16a34a] rounded-xl font-semibold text-white text-sm transition-colors flex items-center gap-2"
+              >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" strokeLinecap="round" />
                   <polyline points="7 10 12 15 17 10" />
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
-                Download PDF
-              </>
+                Signed PDF
+              </a>
             )}
-          </button>
+            <button
+              onClick={downloadPdf}
+              disabled={downloading}
+              className="h-11 px-4 bg-[#f97316] hover:bg-[#ea6a0a] disabled:opacity-50 rounded-xl font-semibold text-white text-sm transition-colors flex items-center gap-2"
+            >
+              {downloading ? (
+                <>
+                  <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  Generating…
+                </>
+              ) : (
+                <>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" strokeLinecap="round" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  Certificate PDF
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Certificate — white card for print */}

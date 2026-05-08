@@ -26,6 +26,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       token: session.token,
+      setup_url: `${appUrl}/sign/${session.token}/setup`,
       signing_url: `${appUrl}/sign/${session.token}`,
     })
   } catch (err) {

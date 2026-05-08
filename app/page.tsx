@@ -1,16 +1,16 @@
 'use client'
 
 import { useState, useRef, useCallback } from 'react'
+import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 
 export default function UploadPage() {
+  const router = useRouter()
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
   const [dragging, setDragging] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState(0)
-  const [signingUrl, setSigningUrl] = useState('')
-  const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
 
   const inputRef = useRef<HTMLInputElement>(null)
@@ -43,7 +43,6 @@ export default function UploadPage() {
     setProgress(5)
 
     try {
-      // 1. Upload directly to Supabase Storage from the browser (no serverless body limit)
       const fileId = crypto.randomUUID()
       const storagePath = `uploads/${fileId}.pdf`
 
@@ -60,91 +59,26 @@ export default function UploadPage() {
       const { data: urlData } = supabase.storage.from('sign-docs').getPublicUrl(storagePath)
       const fileUrl = urlData.publicUrl
 
-      // 2. POST metadata only to the API route (tiny JSON payload, no body limit issue)
       const res = await fetch('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: title || file.name.replace(/\.pdf$/i, ''), file_url: fileUrl }),
       })
 
-      setProgress(90)
+      setProgress(95)
 
       const json = await res.json()
       if (!json.success) throw new Error(json.error || 'Upload failed')
 
       setProgress(100)
-      setSigningUrl(json.signing_url)
+      // Redirect to field setup editor
+      router.push(json.setup_url.replace(window.location.origin, ''))
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Upload failed')
-    } finally {
       setUploading(false)
     }
   }
 
-  async function copyLink() {
-    await navigator.clipboard.writeText(signingUrl)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
-
-  function reset() {
-    setFile(null)
-    setTitle('')
-    setSigningUrl('')
-    setProgress(0)
-    setError('')
-  }
-
-  // ── Success state ──────────────────────────────────────────────────────────
-  if (signingUrl) {
-    return (
-      <main className="min-h-screen flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-lg">
-          <div className="bg-[#1a1d27] rounded-2xl border border-white/[0.07] p-8 text-center">
-            <div className="w-16 h-16 bg-[#22c55e]/10 rounded-full flex items-center justify-center mx-auto mb-4">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2">
-                <path d="M20 6 9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </div>
-            <h2 className="text-xl font-bold text-[#f1f5f9] mb-1">Link Ready</h2>
-            <p className="text-sm text-[#64748b] mb-6">
-              Share this link with the person who needs to sign.
-            </p>
-
-            <div className="bg-[#0f1117] rounded-xl border border-white/[0.07] px-4 py-3 mb-4 break-all text-sm text-[#f97316] text-left">
-              {signingUrl}
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                onClick={copyLink}
-                className="flex-1 h-[52px] bg-[#f97316] hover:bg-[#ea6a0a] rounded-xl font-semibold text-white text-sm transition-colors"
-              >
-                {copied ? 'Copied!' : 'Copy Link'}
-              </button>
-              <a
-                href={signingUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 h-[52px] bg-[#22263a] hover:bg-[#2a3050] border border-white/[0.07] rounded-xl font-semibold text-[#f1f5f9] text-sm transition-colors flex items-center justify-center"
-              >
-                Open Link
-              </a>
-            </div>
-
-            <button
-              onClick={reset}
-              className="mt-4 text-sm text-[#64748b] hover:text-[#94a3b8] transition-colors"
-            >
-              Upload another document
-            </button>
-          </div>
-        </div>
-      </main>
-    )
-  }
-
-  // ── Upload form ────────────────────────────────────────────────────────────
   return (
     <main className="min-h-screen flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-lg">
@@ -159,7 +93,7 @@ export default function UploadPage() {
             </svg>
           </div>
           <h1 className="text-2xl font-bold text-[#f1f5f9]">PDF Sign</h1>
-          <p className="text-sm text-[#64748b] mt-1">Upload a PDF · Client initials every page · Signs at the end</p>
+          <p className="text-sm text-[#64748b] mt-1">Upload a PDF · Place signature fields · Send to client</p>
         </div>
 
         <div className="bg-[#1a1d27] rounded-2xl border border-white/[0.07] p-6">
@@ -252,9 +186,23 @@ export default function UploadPage() {
                 Uploading…
               </>
             ) : (
-              'Upload & Generate Link'
+              'Upload & Place Fields →'
             )}
           </button>
+        </div>
+
+        {/* How it works */}
+        <div className="mt-6 grid grid-cols-3 gap-3 text-center">
+          {[
+            { n: '1', label: 'Upload PDF' },
+            { n: '2', label: 'Place fields' },
+            { n: '3', label: 'Send link' },
+          ].map(s => (
+            <div key={s.n} className="bg-[#1a1d27] rounded-xl border border-white/[0.07] p-3">
+              <div className="w-7 h-7 bg-[#f97316]/10 rounded-full flex items-center justify-center mx-auto mb-2 text-xs font-bold text-[#f97316]">{s.n}</div>
+              <p className="text-xs text-[#64748b]">{s.label}</p>
+            </div>
+          ))}
         </div>
       </div>
     </main>

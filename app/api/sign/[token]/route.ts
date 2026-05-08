@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
+import { embedSignatures, SignField } from '@/lib/pdfEmbed'
 
 type RouteContext = { params: Promise<{ token: string }> }
 
@@ -9,7 +10,7 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
 
   const { data, error } = await sb
     .from('sign_sessions')
-    .select('token, title, file_url, page_count, status, signer_name, signed_at, initials_data, signature_data, ip_address')
+    .select('token, title, file_url, page_count, status, signer_name, signed_at, initials_data, signature_data, ip_address, sign_fields, field_values, signed_pdf_url')
     .eq('token', token)
     .single()
 
@@ -24,10 +25,9 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
   const { token } = await params
   const sb = supabaseAdmin()
 
-  // Fetch session
   const { data: session, error: fetchErr } = await sb
     .from('sign_sessions')
-    .select('id, page_count, status')
+    .select('id, page_count, status, file_url, sign_fields')
     .eq('token', token)
     .single()
 
@@ -39,22 +39,25 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
   }
 
   const body = await req.json()
-  const { signer_name, initials_data, signature_data } = body
+  const { signer_name, field_values } = body
 
   if (!signer_name?.trim()) {
     return NextResponse.json({ success: false, error: 'Signer name is required' }, { status: 400 })
   }
-  if (!signature_data) {
-    return NextResponse.json({ success: false, error: 'Signature is required' }, { status: 400 })
+  if (!field_values || typeof field_values !== 'object') {
+    return NextResponse.json({ success: false, error: 'field_values is required' }, { status: 400 })
   }
-  if (!Array.isArray(initials_data) || initials_data.length !== session.page_count) {
+
+  const signFields: SignField[] = session.sign_fields || []
+  const requiredFields = signFields.filter(f => f.required)
+  const missingField = requiredFields.find(f => !field_values[f.id])
+  if (missingField) {
     return NextResponse.json(
-      { success: false, error: `Initials required for all ${session.page_count} pages` },
+      { success: false, error: `Missing required field: ${missingField.label}` },
       { status: 400 }
     )
   }
 
-  // Get IP from forwarded headers
   const ip =
     req.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
     req.headers.get('x-real-ip') ||
@@ -65,8 +68,7 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
     .update({
       status: 'signed',
       signer_name: signer_name.trim(),
-      initials_data,
-      signature_data,
+      field_values,
       signed_at: new Date().toISOString(),
       ip_address: ip,
     })
@@ -77,27 +79,48 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
     return NextResponse.json({ success: false, error: 'Could not save signature' }, { status: 500 })
   }
 
-  return NextResponse.json({ success: true })
+  // Embed signatures into PDF (fire and await — small files are fast)
+  let signedPdfUrl: string | null = null
+  if (signFields.length > 0) {
+    try {
+      signedPdfUrl = await embedSignatures(
+        { token, file_url: session.file_url, sign_fields: signFields },
+        field_values
+      )
+      await sb.from('sign_sessions').update({ signed_pdf_url: signedPdfUrl }).eq('token', token)
+    } catch (e) {
+      console.error('PDF embed error:', e)
+      // Non-fatal — signing still succeeded
+    }
+  }
+
+  return NextResponse.json({ success: true, signed_pdf_url: signedPdfUrl })
 }
 
-// Update page_count after client renders the PDF
 export async function PATCH(req: NextRequest, { params }: RouteContext) {
   const { token } = await params
-  const { page_count } = await req.json()
+  const body = await req.json()
+  const sb = supabaseAdmin()
 
+  // Save sign_fields from setup editor
+  if ('sign_fields' in body) {
+    const { error } = await sb
+      .from('sign_sessions')
+      .update({ sign_fields: body.sign_fields })
+      .eq('token', token)
+    if (error) return NextResponse.json({ success: false, error: 'Could not save fields' }, { status: 500 })
+    return NextResponse.json({ success: true })
+  }
+
+  // Update page_count after client renders
+  const { page_count } = body
   if (!page_count || page_count < 1) {
     return NextResponse.json({ success: false, error: 'Invalid page count' }, { status: 400 })
   }
-
-  const sb = supabaseAdmin()
   const { error } = await sb
     .from('sign_sessions')
     .update({ page_count })
     .eq('token', token)
-
-  if (error) {
-    return NextResponse.json({ success: false, error: 'Could not update page count' }, { status: 500 })
-  }
-
+  if (error) return NextResponse.json({ success: false, error: 'Could not update page count' }, { status: 500 })
   return NextResponse.json({ success: true })
 }
