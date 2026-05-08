@@ -20,8 +20,8 @@ export default function UploadPage() {
       setError('Only PDF files are supported')
       return
     }
-    if (f.size > 50 * 1024 * 1024) {
-      setError('File too large — maximum 50 MB')
+    if (f.size > 10 * 1024 * 1024) {
+      setError('File too large — maximum 10 MB')
       return
     }
     setError('')
@@ -142,7 +142,7 @@ export default function UploadPage() {
                 <p className="text-sm font-medium text-[#f1f5f9]">
                   {dragging ? 'Drop it here' : 'Click or drag PDF here'}
                 </p>
-                <p className="text-xs text-[#64748b] mt-0.5">PDF only · max 50 MB</p>
+                <p className="text-xs text-[#64748b] mt-0.5">PDF only · max 10 MB</p>
               </>
             )}
           </div>
