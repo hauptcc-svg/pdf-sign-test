@@ -27,7 +27,7 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
 
   const { data: session, error: fetchErr } = await sb
     .from('sign_sessions')
-    .select('id, page_count, status, file_url, sign_fields')
+    .select('id, page_count, status, file_url, sign_fields, title')
     .eq('token', token)
     .single()
 
@@ -63,13 +63,15 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
     req.headers.get('x-real-ip') ||
     'unknown'
 
+  const signedAt = new Date().toISOString()
+
   const { error: updateErr } = await sb
     .from('sign_sessions')
     .update({
       status: 'signed',
       signer_name: signer_name.trim(),
       field_values,
-      signed_at: new Date().toISOString(),
+      signed_at: signedAt,
       ip_address: ip,
     })
     .eq('token', token)
@@ -84,7 +86,15 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
   if (signFields.length > 0) {
     try {
       signedPdfUrl = await embedSignatures(
-        { token, file_url: session.file_url, sign_fields: signFields },
+        {
+          token,
+          title: session.title || 'Document',
+          file_url: session.file_url,
+          sign_fields: signFields,
+          signer_name: signer_name.trim(),
+          signed_at: signedAt,
+          ip_address: ip,
+        },
         field_values
       )
       await sb.from('sign_sessions').update({ signed_pdf_url: signedPdfUrl }).eq('token', token)
